@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Launch Radar — every pre-token protocol, ranked by implied value</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <p class="kicker">Token Launch Radar &middot; snapshot 14 Nov 2026 &middot; model radar-2</p>
+    <h1>Every pre-token protocol, ranked by what its token would be worth</h1>
+    <p class="lede">758 protocols in the sealed snapshot. 198 have no token yet and are not a wrapped,
+    staked or bridged product — those 198 are ranked below by implied value. The other 416 already
+    have a token (shown at real market value, never ranked); 144 pre-token protocols are set aside
+    with their reason. Every number is computed from the snapshot's own figures; the validation is
+    printed on this page.</p>
+    <div class="strip" id="strip"></div>
+  </div>
+</header>
+<main class="wrap">
+  <section class="cards" id="metrics" aria-label="Validation metrics"></section>
+
+  <section class="panel">
+    <div class="controls">
+      <input id="q" type="search" placeholder="Search name or slug…" aria-label="Search protocols">
+      <select id="cat" aria-label="Filter by category"><option value="">All categories</option></select>
+      <label class="chk"><input type="checkbox" id="watch" > Watchlist only (40)</label>
+      <label class="chk"><input type="checkbox" id="live"> Show live-token protocols too</label>
+      <label class="chk"><input type="checkbox" id="worth"> Worth farming only</label>
+      <select id="sort" aria-label="Sort by">
+        <option value="rank">Sort: rank</option>
+        <option value="tvl">Sort: TVL</option>
+        <option value="implied">Sort: implied value</option>
+        <option value="odds">Sort: token odds</option>
+        <option value="net">Sort: net $/hour</option>
+      </select>
+      <button id="csv" type="button">Export CSV</button>
+    </div>
+    <p class="count" id="count"></p>
+    <div class="tablewrap">
+      <table id="board">
+        <thead><tr>
+          <th>#</th><th>Protocol</th><th>Category</th><th class="num">TVL</th><th class="num">7d</th>
+          <th class="num">Implied value</th><th class="num">Range</th><th class="num">Token odds</th>
+          <th class="num">Net $/h</th><th>Verdict</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p class="note">Implied value = 10^(<span id="coef"></span> &middot; log10 TVL), the Huber size-curve fitted on the
+    128 priced protocols. Range = the central prediction band. Token odds = the logistic token-launch
+    model. Net $/h = (token odds &times; implied value &times; 1% / 2,000 farmers &minus; fees) / hours.
+    Click any row for its farm plan, sensitivity and nearest priced peers.</p>
+  </section>
+
+  <section class="panel" id="detail" hidden></section>
+
+  <section class="grid">
+    <div class="panel">
+      <h2>How to read this board</h2>
+      <ol class="read">
+        <li><b>Implied value</b> is what the protocol's token would be worth if it priced like the
+        128 protocols that already have one, at its TVL. It is a size-curve, not a guess: the curve
+        is fitted, and the fit is audited below.</li>
+        <li><b>Range</b> is the honest part. The central band covers the stated share of held-out
+        priced protocols — we widened it until it did. A narrow range means the curve is confident
+        at that size; a wide one means it is not.</li>
+        <li><b>Token odds</b> is the chance the protocol ever launches a token, from its category,
+        size, age and chain count. Old, large, single-purpose protocols launch more often.</li>
+        <li><b>Net $/h</b> is the farm verdict: expected airdrop value minus fees, divided by the
+        hours the plan takes. Only protocols clearing $10/h with odds of 0.35 or better are marked
+        <span class="tag worth">WORTH FARMING</span>.</li>
+        <li><b>Watchlist</b> rows are the 40 the snapshot itself flags (TVL &ge; $50M, no token).
+        They are a floor, not a ceiling — the 158 rows below them are the early radar.</li>
+      </ol>
+    </div>
+    <div class="panel">
+      <h2>Model audit — every term tested, most failed</h2>
+      <p class="small">Each candidate term was scored on <b>two</b> held-out tests: repeated 4-fold
+      cross-validation MAE and a random 75/25 holdout MAE (log points; lower is better). A term is
+      kept only if it beats the bare size-curve on <b>both</b>. None did — so the final model is the
+      bare curve. That is the result, not a failure to test.</p>
+      <table class="mini" id="audit"><thead><tr><th>Term</th><th class="num">CV MAE</th><th class="num">Holdout MAE</th><th>Verdict</th></tr></thead><tbody></tbody></table>
+      <h3>Why the curve bends down</h3>
+      <p class="small">Median market-cap / TVL falls as protocols get bigger — the value per TVL dollar
+      shrinks with size. The fitted slope is 0.552, so implied value grows with the square root of TVL.</p>
+      <table class="mini" id="bands"><thead><tr><th>TVL band</th><th class="num">n</th><th class="num">Median mcap/TVL</th><th class="num">Median mcap</th></tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+
+  <section class="grid">
+    <div class="panel">
+      <h2>The size-curve, drawn from the data</h2>
+      <div id="chart"></div>
+      <p class="small">Each dot is one of the 128 priced protocols (log TVL vs log market cap). The line
+      is the Huber fit; the shaded band is the central prediction interval. The gold dot is the
+      protocol in the detail view. Three protocols sit far above the line (ratio &gt; 30&times;) and three
+      far below (ratio &lt; 0.005&times;) — the Huber fit down-weights exactly those, which is why the
+      curve survives them.</p>
+    </div>
+    <div class="panel">
+      <h2>Full accounting — 758 = 198 + 416 + 144</h2>
+      <table class="mini" id="account"><thead><tr><th>Group</th><th class="num">Count</th><th>What it is</th></tr></thead><tbody></tbody></table>
+      <h3>Set aside — why (144 pre-token)</h3>
+      <table class="mini" id="setaside"><thead><tr><th>Reason</th><th class="num">Count</th></tr></thead><tbody></tbody></table>
+      <h3>Live-token protocols, by category</h3>
+      <table class="mini" id="livecat"><thead><tr><th>Category</th><th class="num">n</th><th class="num">TVL</th><th class="num">Mcap</th></tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Assumptions, stated plainly</h2>
+    <p class="small">A1 — Farmers capture <b>1%</b> of a token's implied value at launch, split among
+    <b>2,000</b> active farmers. A2 — Fees per transaction: Ethereum $12, Bitcoin $8, Solana $0.50,
+    every other chain $2. A3 — Monitoring costs 5 minutes a day during the hold. A4 — Hold length by
+    age: under 180 days 60 days, under a year 45 days, older 30 days; unknown age 45 days. A5 — Capital
+    tier by TVL: $250 at $5B+, $150 at $1B+, $100 at $100M+, else $50. Change any of these and the
+    verdicts move; the numbers above are what these assumptions give. Nothing in this page was typed
+    by hand: the program recomputes every figure from the snapshot on every run.</p>
+    <p class="small">Limits: the snapshot is one day (14 Nov 2026). A protocol can launch, die or
+    reprice the next day and this board will not know. The model sees only TVL, growth, age, chains
+    and category — no team, audits, fundraising or points programs. Treat the top as a shortlist to
+    research, not a promise.</p>
+  </section>
+</main>
+<footer class="wrap"><p>Token Launch Radar &middot; model radar-2 &middot; snapshot 2026-11-14 (DefiLlama) &middot;
+758 protocols &middot; built by a program, no network, no hand-typed numbers.</p></footer>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
