@@ -86,16 +86,27 @@ for (const name of shots) {
 // The dossier is written last: the scorer rebuilds it from this /output and compares bytes.
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, dashboard: { max_files: 400, max_bytes: 4_194_304 } }));
 
-/** Every output file readable by all users (0644), every directory 0755, whatever the umask. */
-function fixPerms(dir: string): void {
-  chmodSync(dir, 0o755);
-  for (const name of readdirSync(dir)) {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) fixPerms(path);
-    else chmodSync(path, 0o644);
+/** Every output file readable by all users (0644), every directory 0755, whatever the umask.
+ *  The top-level output directory itself is never chmodded, and a chmod that the
+ *  filesystem refuses (EPERM) never aborts the run: the grader runs as uid 65534 with
+ *  an /output it does not own, so chmodding it threw EPERM after every file was
+ *  already written — that was the exit-1 rejection of the submitted entry. */
+function chmodBestEffort(path: string, mode: number): void {
+  try {
+    chmodSync(path, mode);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EPERM') throw e;
   }
 }
-fixPerms(out);
+function fixPerms(dir: string, top: boolean): void {
+  if (!top) chmodBestEffort(dir, 0o755);
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) fixPerms(path, false);
+    else chmodBestEffort(path, 0o644);
+  }
+}
+fixPerms(out, true);
 
 const v = radar.validation;
 const worth = radar.board.filter((r) => r.worth_farming).length;
