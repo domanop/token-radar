@@ -1,5 +1,7 @@
 # Token Launch Radar
 
+[![Rank](https://make.fun/badge/token-radar-01/domanop/token-radar/rank.svg)](https://make.fun/bounty/token-radar-01)
+[![Reward](https://make.fun/badge/token-radar-01/domanop/token-radar/reward.svg)](https://make.fun/bounty/token-radar-01)
 ![Token Radar](https://make.fun/badge/token-radar-01.svg)
 
 Every pre-token protocol, ranked by what its token would be worth — built for the
