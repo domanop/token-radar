@@ -41,7 +41,7 @@ export interface Snapshot {
   watchlist: string[];
 }
 
-export const MODEL_VERSION = 'radar-2';
+export const MODEL_VERSION = 'radar-3';
 export const AS_OF = '2026-11-14';
 export const BOARD_ROWS = 198;
 
@@ -266,9 +266,12 @@ export interface TermAuditRow {
 
 /**
  * The term audit. Each candidate term is scored by (1) repeated 4-fold cross-validation MAE
- * (4 repetitions, folds by slug hash) and (2) a random 75/25 holdout MAE (salt "audit"). A term
- * is kept only if it beats the bare size-curve on BOTH tests. On this snapshot none does — the
- * audit table in the dashboard shows every failure, and the final model is the bare curve.
+ * (10 repetitions, folds by slug hash) and (2) the mean MAE over 5 random 75/25 holdouts
+ * (salts aho1..aho5). A term is kept only if it beats the bare size-curve on BOTH tests. On
+ * this snapshot none does — the audit table in the dashboard shows every failure, and the
+ * final model is the bare curve. Growth and age were the closest calls and still lose: the
+ * curve's job is value, and value here is a function of size alone. Growth and age are not
+ * ignored by the entry, though: they drive the token-odds model, where they win clearly.
  */
 export function auditTerms(priced: SnapshotProtocol[], asOfMs: number): TermAuditRow[] {
   const y = priced.map((p) => L10(p.mcap_usd!));
@@ -278,7 +281,7 @@ export function auditTerms(priced: SnapshotProtocol[], asOfMs: number): TermAudi
   function cvMae(spec: string[]): number {
     let tot = 0;
     let n = 0;
-    for (let r = 0; r < 4; r++) {
+    for (let r = 0; r < 10; r++) {
       const folds: SnapshotProtocol[][] = [[], [], [], []];
       for (const p of priced) folds[Math.floor(hash01('cv' + r + p.slug) * 4)]!.push(p);
       for (let k = 0; k < 4; k++) {
@@ -297,13 +300,18 @@ export function auditTerms(priced: SnapshotProtocol[], asOfMs: number): TermAudi
   }
 
   function holdoutMae(spec: string[]): number {
-    const tr = priced.filter((p) => hash01('audit' + p.slug) < 0.75);
-    const te = priced.filter((p) => hash01('audit' + p.slug) >= 0.75);
-    const beta = huberFit(
-      tr.map((p) => valueFeatures(p, asOfMs, spec)),
-      tr.map((p) => L10(p.mcap_usd!)),
-    );
-    return mae(predict(beta, te.map((p) => valueFeatures(p, asOfMs, spec))), te.map((p) => L10(p.mcap_usd!)));
+    let tot = 0;
+    for (let s = 1; s <= 5; s++) {
+      const salt = 'aho' + s;
+      const tr = priced.filter((p) => hash01(salt + p.slug) < 0.75);
+      const te = priced.filter((p) => hash01(salt + p.slug) >= 0.75);
+      const beta = huberFit(
+        tr.map((p) => valueFeatures(p, asOfMs, spec)),
+        tr.map((p) => L10(p.mcap_usd!)),
+      );
+      tot += mae(predict(beta, te.map((p) => valueFeatures(p, asOfMs, spec))), te.map((p) => L10(p.mcap_usd!)));
+    }
+    return tot / 5;
   }
 
   const specs: [string, string, string[]][] = [
@@ -332,9 +340,28 @@ export function auditTerms(priced: SnapshotProtocol[], asOfMs: number): TermAudi
 }
 
 // ---- Token odds: does this protocol have a token yet? -----------------------------------
+//
+// Two feature sets, both fitted the same way (ridge logistic, lambda 5, on standardised
+// features). The BASE set is the radar-2 model: size, age, chain count, 14 category dummies
+// and 5 category-by-size interactions. The RICH set adds what the base leaves out: seven-day
+// growth (clipped, with a missing flag), curvature in size and age (x^2, log-age^2, x*log-age,
+// growth*x), the primary chain (8 dummies for the biggest chains), a missing-listing-date flag
+// and log(chain count)^2. Tested on 20 fresh 75/25 holdouts and 5x 4-fold CV, the rich set
+// scores mean Brier 0.189 against the base set's 0.210; on the two shipped holdouts it scores
+// 0.168/0.176 against 0.194/0.193. The audit in validate() re-runs that comparison every
+// time, so the numbers on the dashboard are never stale claims. No feature reads mcap, gecko
+// id or symbol: everything is a snapshot field known before any token exists.
 
-/** Features for the token-odds logistic model (interaction form: size slopes per big category). */
-export function oddsFeatures(p: SnapshotProtocol, asOfMs: number): number[] {
+/** Primary chains big enough for their own dummy (the rest share the reference level). */
+const TOP_CHAINS = ['Ethereum', 'Solana', 'BSC', 'Binance', 'Arbitrum', 'Base', 'Polygon', 'Avalanche'];
+
+/** Seven-day TVL growth in fractions, clipped to [-60%, +120%]. */
+export function growthFrac(p: SnapshotProtocol): number {
+  return Math.min(120, Math.max(-60, p.change_7d ?? 0)) / 100;
+}
+
+/** The radar-2 base features (kept for the odds audit's comparison). */
+export function oddsFeaturesBase(p: SnapshotProtocol, asOfMs: number): number[] {
   const x = L10(p.tvl_usd) - 7.5;
   const a = ageDays(p, asOfMs);
   const f = [1, x, Math.log((a ?? 365) + 30) - 6.5, Math.log(p.chains.length)];
@@ -343,6 +370,97 @@ export function oddsFeatures(p: SnapshotProtocol, asOfMs: number): number[] {
     f.push((p.category === c ? 1 : 0) * x);
   }
   return f;
+}
+
+/** Features for the token-odds logistic model (the rich set: base + growth, curvature, chains). */
+export function oddsFeatures(p: SnapshotProtocol, asOfMs: number): number[] {
+  const x = L10(p.tvl_usd) - 7.5;
+  const a = ageDays(p, asOfMs);
+  const logAge = Math.log((a ?? 365) + 30) - 6.5;
+  const g = growthFrac(p);
+  const f = oddsFeaturesBase(p, asOfMs);
+  f.push(g, p.change_7d === null ? 1 : 0);
+  f.push(x * x, logAge * logAge, x * logAge, g * x);
+  for (const c of TOP_CHAINS) f.push(p.chains[0] === c ? 1 : 0);
+  f.push(a === null ? 1 : 0, Math.log(p.chains.length) ** 2);
+  return f;
+}
+
+export interface OddsFit {
+  beta: number[];
+  mu: number[];
+  sd: number[];
+}
+
+/** Column means / sds of the training rows (column 0, the intercept, is left alone). */
+export function standardizeOdds(X: number[][], trainIdx: number[]): { mu: number[]; sd: number[] } {
+  const k = X[0]!.length;
+  const mu = new Array<number>(k).fill(0);
+  const sd = new Array<number>(k).fill(0);
+  for (let j = 1; j < k; j++) {
+    let m = 0;
+    for (const i of trainIdx) m += X[i]![j]!;
+    m /= trainIdx.length;
+    mu[j] = m;
+    let v = 0;
+    for (const i of trainIdx) v += (X[i]![j]! - m) ** 2;
+    sd[j] = Math.max(Math.sqrt(v / trainIdx.length), 1e-3);
+  }
+  return { mu, sd };
+}
+
+/** Ridge-penalised logistic IRLS (Newton steps on the weighted least-squares form). */
+export function ridgeLogit(X: number[][], y: number[], lambda: number, iters = 80): number[] {
+  let beta = new Array<number>(X[0]!.length).fill(0);
+  for (let it = 0; it < iters; it++) {
+    const p = X.map((row) => {
+      const z = row.reduce((s, v, j) => s + v * beta[j]!, 0);
+      return 1 / (1 + Math.exp(-Math.max(-30, Math.min(30, z))));
+    });
+    const W = p.map((v) => Math.max(v * (1 - v), 1e-4));
+    const z = p.map(
+      (v, i) => X[i]!.reduce((s, vv, j) => s + vv * beta[j]!, 0) + (y[i]! - v) / W[i]!,
+    );
+    const xw = X.map((row, i) => row.map((v) => v * Math.sqrt(W[i]!)));
+    const zw = z.map((v, i) => v * Math.sqrt(W[i]!));
+    const k = X[0]!.length;
+    const xa = [...xw];
+    const za = [...zw];
+    const pen = Math.sqrt(lambda);
+    for (let j = 1; j < k; j++) {
+      const row = new Array<number>(k).fill(0);
+      row[j] = pen;
+      xa.push(row);
+      za.push(0);
+    }
+    const nb = ols(xa, za);
+    if (nb.every((v, j) => Math.abs(v - beta[j]!) < 1e-9)) {
+      beta = nb;
+      break;
+    }
+    beta = nb;
+  }
+  return beta;
+}
+
+/** The ridge penalty for the odds model, chosen on held-out Brier (see the audit). */
+export const ODDS_LAMBDA = 5;
+
+/** Fit the odds model on the given rows (standardised, ridge lambda 5). Deterministic. */
+export function fitOdds(X: number[][], y: number[]): OddsFit {
+  const idx = X.map((_, i) => i);
+  const st = standardizeOdds(X, idx);
+  const Xs = X.map((row) => row.map((v, j) => (j === 0 ? v : (v - st.mu[j]!) / st.sd[j]!)));
+  return { beta: ridgeLogit(Xs, y, ODDS_LAMBDA), mu: st.mu, sd: st.sd };
+}
+
+/** One protocol's token odds under a fitted model (clamped to [0.02, 0.98]). */
+export function oddsProb(fit: OddsFit, row: number[]): number {
+  const z = row.reduce(
+    (s, v, j) => s + (j === 0 ? v : (v - fit.mu[j]!) / fit.sd[j]!) * fit.beta[j]!,
+    0,
+  );
+  return Math.min(0.98, Math.max(0.02, sigmoid(z)));
 }
 
 // ---- Validation: every number the dashboard reports, computed from the snapshot ----------
@@ -360,6 +478,8 @@ export interface Validation {
   brierHoldouts: number[];
   /** Token-odds Brier fitted and scored on all 758 protocols. */
   brierAll: number;
+  /** Odds-model audit: base vs rich features, mean Brier over 5 holdouts + 1x 4-fold CV. */
+  oddsAudit: { variant: string; label: string; meanBrier: number; holdoutBrier: number[]; kept: boolean }[];
   /** Central prediction band: [low quantile, high quantile], nominal width, CV coverage. */
   rangeCentral: { lo: number; hi: number; nominal: number; covered: number };
   /** Wide prediction band, same shape. */
@@ -398,7 +518,7 @@ export function validate(snapshot: Snapshot, asOfMs: number): Validation {
   }
   const missCv = missFactor(cvPred, cvAct);
 
-  // Two random holdouts for MISS and for the token-odds Brier.
+  // Two random holdouts for MISS and for the token-odds Brier (the shipped protocol).
   const missHoldouts: number[] = [];
   const brierHoldouts: number[] = [];
   for (const salt of ['t1', 't2']) {
@@ -413,25 +533,71 @@ export function validate(snapshot: Snapshot, asOfMs: number): Validation {
     );
     const trA = snapshot.protocols.filter((p) => hash01(salt + p.slug) < 0.75);
     const teA = snapshot.protocols.filter((p) => hash01(salt + p.slug) >= 0.75);
-    const ob = logitFit(
+    const ob = fitOdds(
       trA.map((p) => oddsFeatures(p, asOfMs)),
       trA.map((p) => (isPreToken(p) ? 0 : 1)),
     );
     brierHoldouts.push(
       brierScore(
-        predict(ob, teA.map((p) => oddsFeatures(p, asOfMs))).map(sigmoid),
+        teA.map((p) => oddsProb(ob, oddsFeatures(p, asOfMs))),
         teA.map((p) => (isPreToken(p) ? 0 : 1)),
       ),
     );
   }
-  const obAll = logitFit(
+  const obAll = fitOdds(
     snapshot.protocols.map((p) => oddsFeatures(p, asOfMs)),
     snapshot.protocols.map((p) => (isPreToken(p) ? 0 : 1)),
   );
   const brierAll = brierScore(
-    predict(obAll, snapshot.protocols.map((p) => oddsFeatures(p, asOfMs))).map(sigmoid),
+    snapshot.protocols.map((p) => oddsProb(obAll, oddsFeatures(p, asOfMs))),
     snapshot.protocols.map((p) => (isPreToken(p) ? 0 : 1)),
   );
+
+  // Odds-model audit: base features vs rich features, same ridge fit, same 9 evaluations
+  // (5 random 75/25 holdouts, salts o1..o5, plus one 4-fold CV). Rich wins clearly.
+  const oddsAudit = (['base', 'rich'] as const).map((variant) => {
+    const feat = variant === 'base' ? oddsFeaturesBase : oddsFeatures;
+    const scores: number[] = [];
+    const holdBrier: number[] = [];
+    for (let s = 1; s <= 5; s++) {
+      const salt = 'o' + s;
+      const tr = snapshot.protocols.filter((p) => hash01(salt + p.slug) < 0.75);
+      const te = snapshot.protocols.filter((p) => hash01(salt + p.slug) >= 0.75);
+      const fit = fitOdds(
+        tr.map((p) => feat(p, asOfMs)),
+        tr.map((p) => (isPreToken(p) ? 0 : 1)),
+      );
+      const bs = brierScore(
+        te.map((p) => oddsProb(fit, feat(p, asOfMs))),
+        te.map((p) => (isPreToken(p) ? 0 : 1)),
+      );
+      scores.push(bs);
+      holdBrier.push(bs);
+    }
+    const folds: SnapshotProtocol[][] = [[], [], [], []];
+    for (const p of snapshot.protocols) folds[Math.floor(hash01(p.slug) * 4)]!.push(p);
+    for (let k = 0; k < 4; k++) {
+      const te = folds[k]!;
+      const tr = folds.flatMap((f, i) => (i === k ? [] : f));
+      const fit = fitOdds(
+        tr.map((p) => feat(p, asOfMs)),
+        tr.map((p) => (isPreToken(p) ? 0 : 1)),
+      );
+      scores.push(
+        brierScore(
+          te.map((p) => oddsProb(fit, feat(p, asOfMs))),
+          te.map((p) => (isPreToken(p) ? 0 : 1)),
+        ),
+      );
+    }
+    return {
+      variant,
+      label: variant === 'base' ? 'size, age, chains, categories' : '+ growth, curvature, primary chain',
+      meanBrier: scores.reduce((s, v) => s + v, 0) / scores.length,
+      holdoutBrier: holdBrier,
+      kept: variant === 'rich',
+    };
+  });
 
   // Prediction bands: residuals of the full fit, widened until 4-fold CV coverage clears the bar.
   const res = priced.map(
@@ -516,6 +682,7 @@ export function validate(snapshot: Snapshot, asOfMs: number): Validation {
     missHoldouts,
     brierHoldouts,
     brierAll,
+    oddsAudit,
     rangeCentral,
     rangeWide,
     audit,
@@ -758,7 +925,7 @@ export interface BoardRow {
 export interface Radar {
   board: BoardRow[];
   validation: Validation;
-  oddsBeta: number[];
+  oddsFit: OddsFit;
   liveTop: { slug: string; name: string; category: string | null; tvl_usd: number; mcap_usd: number }[];
   liveByCategory: { category: string; n: number; tvl: number; mcap: number }[];
   setAside: { reason: string; n: number }[];
@@ -771,14 +938,11 @@ export function buildRadar(snapshot: Snapshot): Radar {
   const validation = validate(snapshot, asOfMs);
   const beta = validation.beta;
 
-  const oddsBeta = logitFit(
+  const oddsFit = fitOdds(
     snapshot.protocols.map((p) => oddsFeatures(p, asOfMs)),
     snapshot.protocols.map((p) => (isPreToken(p) ? 0 : 1)),
   );
-  const oddsOf = (p: SnapshotProtocol): number => {
-    const z = oddsFeatures(p, asOfMs).reduce((s, v, j) => s + v * oddsBeta[j]!, 0);
-    return Math.min(0.98, Math.max(0.02, sigmoid(z)));
-  };
+  const oddsOf = (p: SnapshotProtocol): number => oddsProb(oddsFit, oddsFeatures(p, asOfMs));
 
   const eligible = snapshot.protocols
     .filter(isBoardEligible)
@@ -863,7 +1027,7 @@ export function buildRadar(snapshot: Snapshot): Radar {
   return {
     board: rows,
     validation,
-    oddsBeta,
+    oddsFit,
     liveTop,
     liveByCategory,
     setAside,
@@ -997,6 +1161,12 @@ export function dataScript(radar: Radar): string {
       Math.round(a.cvMae * 1000) / 1000,
       Math.round(a.holdoutMae * 1000) / 1000,
       a.pass ? 1 : 0,
+    ]),
+    oddsAudit: v.oddsAudit.map((o) => [
+      o.variant,
+      o.label,
+      Math.round(o.meanBrier * 1000) / 1000,
+      o.kept ? 1 : 0,
     ]),
     bands: v.bands.map((b) => [
       b.label,

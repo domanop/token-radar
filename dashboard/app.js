@@ -74,11 +74,15 @@
   }).join('');
 
   // ---- Audit, bands, accounting ----------------------------------------------------------
+  function verdict(kept, base) {
+    return base ? '<span class="tag worth">KEPT — the model</span>'
+      : (kept ? '<span class="tag worth">PASS — kept</span>' : '<span class="tag skip">FAIL — removed</span>');
+  }
   $('#audit tbody').innerHTML = D.audit.map(function (a) {
-    var verdict = a[0] === 'base'
-      ? '<span class="tag worth">KEPT — the model</span>'
-      : (a[4] ? '<span class="tag worth">PASS — kept</span>' : '<span class="tag skip">FAIL — removed</span>');
-    return '<tr><td><b>' + esc(a[0]) + '</b> — ' + esc(a[1]) + '</td><td class="num">' + a[2].toFixed(3) + '</td><td class="num">' + a[3].toFixed(3) + '</td><td>' + verdict + '</td></tr>';
+    return '<tr><td><b>' + esc(a[0]) + '</b> — ' + esc(a[1]) + '</td><td class="num">' + a[2].toFixed(3) + '</td><td class="num">' + a[3].toFixed(3) + '</td><td>' + verdict(a[4], a[0] === 'base') + '</td></tr>';
+  }).join('');
+  $('#oddsaudit tbody').innerHTML = D.oddsAudit.map(function (o) {
+    return '<tr><td><b>' + esc(o[0]) + '</b> — ' + esc(o[1]) + '</td><td class="num">' + o[2].toFixed(3) + '</td><td>' + verdict(o[3], false) + '</td></tr>';
   }).join('');
   $('#bands tbody').innerHTML = D.bands.map(function (b) {
     return '<tr><td>' + b[0] + '</td><td class="num">' + b[1] + '</td><td class="num">' + b[2].toFixed(3) + '</td><td class="num">' + money(b[3]) + '</td></tr>';
@@ -221,7 +225,7 @@
       (r[17] ? ' &middot; <span class="tag worth">WORTH FARMING</span>' : '') + '</span></div>' +
       '<div class="econ">' +
       '<div><div class="k">Implied value</div><div class="v">' + money(r[8]) + '</div><div class="s">range ' + money(r[9]) + '–' + money(r[10]) + '</div></div>' +
-      '<div><div class="k">Token odds</div><div class="v">' + r[11].toFixed(2) + '</div><div class="s">logistic model, all 758</div></div>' +
+      '<div><div class="k">Token odds</div><div class="v">' + r[11].toFixed(2) + '</div><div class="s">ridge logistic, all 758</div></div>' +
       '<div><div class="k">Expected value</div><div class="v">' + usd(r[15]) + '</div><div class="s">odds &times; implied &times; 1% / 2,000</div></div>' +
       '<div><div class="k">Cost / time</div><div class="v">' + usd(r[13]) + ' / ' + r[14] + ' h</div><div class="s">notional ' + usd(r[12]) + '</div></div>' +
       '<div><div class="k">Net $/hour</div><div class="v">' + (r[16] >= 0 ? '$' : '−$') + Math.abs(r[16]).toFixed(2) + '</div><div class="s">' + (r[17] ? 'clears $10/h and odds \u2265 0.35' : (r[16] < 10 ? 'net below the $10/h bar' : 'token odds below 0.35')) + '</div></div>' +

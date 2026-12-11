@@ -20,16 +20,22 @@ snapshot (`/input/snapshot.json`, 758 DefiLlama protocols as of 2026-11-14) and 
   model audit table and the full 758 = 198 + 416 + 144 accounting.
 - `dossier.json` — built with the kit's `buildDossier`, byte-identical to a rebuild.
 
-## The model (radar-2)
+## The model (radar-3)
 
 - **Implied value** — Huber robust regression of log10(market cap) on log10(TVL), fitted on
   the 128 priced protocols: log10(mcap) = 2.809 + 0.552 · log10(TVL).
 - **Terms** — six candidates (curvature, 7d growth, chain count, age, category premiums) were
-  each tested on two held-out tests (repeated 4-fold CV and a random 75/25 split). None beat
-  the bare size-curve on both, so the final model is the bare curve. The audit table is on
-  the dashboard.
-- **Token odds** — logistic model of "has a token yet" (category, size, age, chain count, size
-  slopes per big category), fitted on all 758 protocols.
+  each tested on two held-out tests (10× repeated 4-fold CV and the mean of 5 random 75/25
+  splits). None beat the bare size-curve on both, so the final model is the bare curve. The
+  audit table is on the dashboard.
+- **Token odds** — ridge logistic model of "has a token yet" (λ=5, standardised features),
+  fitted on all 758 protocols. Features: category, size, age, chain count, size slopes per
+  big category, plus 7-day growth (with a missing flag), curvature in size and age, and the
+  primary chain. The rich set was chosen over the base set on held-out Brier (mean 0.190 vs
+  0.207 over 5 holdouts + one 4-fold CV); the comparison is re-run on every build and shown
+  in the dashboard's odds audit. Growth and age carry no signal for *value* (they fail the
+  term audit) but they do predict *whether* a token comes — so the odds model uses them and
+  the value curve does not.
 - **Ranges** — prediction intervals from the value model's residuals, widened until they cover
   the stated share of held-out protocols.
 - **Farm economics** — costed verdicts (net $/hour) under stated assumptions: farmers capture
@@ -41,10 +47,10 @@ snapshot (`/input/snapshot.json`, 758 DefiLlama protocols as of 2026-11-14) and 
 | Metric | Value |
 |---|---|
 | MISS, 4-fold CV | ×3.49 (in-sample ×3.47; holdouts ×4.37 / ×2.96) |
-| Token-odds Brier | 0.194 / 0.193 holdout; 0.194 all |
+| Token-odds Brier | 0.168 / 0.176 holdout; 0.166 all (odds audit: rich 0.190 vs base 0.207) |
 | Range honesty (4-fold CV) | 63% central (65% nominal) / 84% wide (85% nominal) |
 | Terms survived | 0 / 5 |
-| Worth farming | 12 / 198 (net ≥ $10/h, token odds ≥ 0.35) |
+| Worth farming | 10 / 198 (net ≥ $10/h, token odds ≥ 0.35) |
 | Watchlist covered | 40 / 40 |
 
 ## Run it

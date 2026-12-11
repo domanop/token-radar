@@ -9,7 +9,7 @@
 <body>
 <header class="top">
   <div class="wrap">
-    <p class="kicker">Token Launch Radar &middot; snapshot 14 Nov 2026 &middot; model radar-2</p>
+    <p class="kicker">Token Launch Radar &middot; snapshot 14 Nov 2026 &middot; model radar-3</p>
     <h1>Every pre-token protocol, ranked by what its token would be worth</h1>
     <p class="lede">758 protocols in the sealed snapshot. 198 have no token yet and are not a wrapped,
     staked or bridged product — those 198 are ranked below by implied value. The other 416 already
@@ -50,8 +50,9 @@
       </table>
     </div>
     <p class="note">Implied value = 10^(<span id="coef"></span> &middot; log10 TVL), the Huber size-curve fitted on the
-    128 priced protocols. Range = the central prediction band. Token odds = the logistic token-launch
-    model. Net $/h = (token odds &times; implied value &times; 1% / 2,000 farmers &minus; fees) / hours.
+    128 priced protocols. Range = the central prediction band. Token odds = the ridge logistic
+    token-launch model (see the audit below). Net $/h =
+    (token odds &times; implied value &times; 1% / 2,000 farmers &minus; fees) / hours.
     Click any row for its farm plan, sensitivity and nearest priced peers.</p>
   </section>
 
@@ -65,24 +66,30 @@
         128 protocols that already have one, at its TVL. It is a size-curve, not a guess: the curve
         is fitted, and the fit is audited below.</li>
         <li><b>Range</b> is the honest part. The central band covers the stated share of held-out
-        priced protocols — we widened it until it did. A narrow range means the curve is confident
-        at that size; a wide one means it is not.</li>
+        priced protocols. A narrow range means the curve is confident at that size; a wide one
+        means it is not.</li>
         <li><b>Token odds</b> is the chance the protocol ever launches a token, from its category,
-        size, age and chain count. Old, large, single-purpose protocols launch more often.</li>
+        size, age, 7-day growth, chain count and primary chain. Growth and age carry no signal for
+        <i>value</i> (see the audit) but they do for <i>whether</i> a token comes.</li>
         <li><b>Net $/h</b> is the farm verdict: expected airdrop value minus fees, divided by the
         hours the plan takes. Only protocols clearing $10/h with odds of 0.35 or better are marked
         <span class="tag worth">WORTH FARMING</span>.</li>
         <li><b>Watchlist</b> rows are the 40 the snapshot itself flags (TVL &ge; $50M, no token).
-        They are a floor, not a ceiling — the 158 rows below them are the early radar.</li>
+        They are a floor, not a ceiling.</li>
       </ol>
     </div>
     <div class="panel">
       <h2>Model audit — every term tested, most failed</h2>
-      <p class="small">Each candidate term was scored on <b>two</b> held-out tests: repeated 4-fold
-      cross-validation MAE and a random 75/25 holdout MAE (log points; lower is better). A term is
-      kept only if it beats the bare size-curve on <b>both</b>. None did — so the final model is the
-      bare curve. That is the result, not a failure to test.</p>
+      <p class="small">Each candidate value term was scored on <b>two</b> held-out tests: 10&times;
+      repeated 4-fold cross-validation MAE and the mean of 5 random 75/25 holdout MAEs (log points;
+      lower is better). A term is kept only if it beats the bare size-curve on <b>both</b>. None did
+      — so the final value model is the bare curve.</p>
       <table class="mini" id="audit"><thead><tr><th>Term</th><th class="num">CV MAE</th><th class="num">Holdout MAE</th><th>Verdict</th></tr></thead><tbody></tbody></table>
+      <h3>Token odds — the features that earned their place</h3>
+      <p class="small">Two feature sets for the token-odds logistic, same ridge fit, mean Brier over
+      5 holdouts and one 4-fold CV (lower is better). The rich set adds growth, curvature and the
+      primary chain — and wins by two points of Brier.</p>
+      <table class="mini" id="oddsaudit"><thead><tr><th>Features</th><th class="num">Mean Brier</th><th>Verdict</th></tr></thead><tbody></tbody></table>
       <h3>Why the curve bends down</h3>
       <p class="small">Median market-cap / TVL falls as protocols get bigger — the value per TVL dollar
       shrinks with size. The fitted slope is 0.552, so implied value grows with the square root of TVL.</p>
@@ -96,9 +103,8 @@
       <div id="chart"></div>
       <p class="small">Each dot is one of the 128 priced protocols (log TVL vs log market cap). The line
       is the Huber fit; the shaded band is the central prediction interval. The gold dot is the
-      protocol in the detail view. Three protocols sit far above the line (ratio &gt; 30&times;) and three
-      far below (ratio &lt; 0.005&times;) — the Huber fit down-weights exactly those, which is why the
-      curve survives them.</p>
+      protocol in the detail view. Three protocols sit far above the line and three far below;
+      the Huber fit down-weights exactly those.</p>
     </div>
     <div class="panel">
       <h2>Full accounting — 758 = 198 + 416 + 144</h2>
@@ -114,18 +120,18 @@
     <h2>Assumptions, stated plainly</h2>
     <p class="small">A1 — Farmers capture <b>1%</b> of a token's implied value at launch, split among
     <b>2,000</b> active farmers. A2 — Fees per transaction: Ethereum $12, Bitcoin $8, Solana $0.50,
-    every other chain $2. A3 — Monitoring costs 5 minutes a day during the hold. A4 — Hold length by
-    age: under 180 days 60 days, under a year 45 days, older 30 days; unknown age 45 days. A5 — Capital
-    tier by TVL: $250 at $5B+, $150 at $1B+, $100 at $100M+, else $50. Change any of these and the
-    verdicts move; the numbers above are what these assumptions give. Nothing in this page was typed
-    by hand: the program recomputes every figure from the snapshot on every run.</p>
-    <p class="small">Limits: the snapshot is one day (14 Nov 2026). A protocol can launch, die or
+    every other chain $2. A3 — Monitoring costs 5 minutes a day during the hold. A4 — Hold by age:
+    under 180 days 60 days, under a year 45 days, older 30 days; unknown age 45 days. A5 — Capital
+    by TVL: $250 at $5B+, $150 at $1B+, $100 at $100M+, else $50. Change any of these and the
+    verdicts move. Nothing in this page was typed by hand: the program recomputes every figure
+    from the snapshot on every run.</p>
+    <p class="small">Limits: the snapshot is one day (14 Nov 2026); a protocol can launch, die or
     reprice the next day and this board will not know. The model sees only TVL, growth, age, chains
     and category — no team, audits, fundraising or points programs. Treat the top as a shortlist to
     research, not a promise.</p>
   </section>
 </main>
-<footer class="wrap"><p>Token Launch Radar &middot; model radar-2 &middot; snapshot 2026-11-14 (DefiLlama) &middot;
+<footer class="wrap"><p>Token Launch Radar &middot; model radar-3 &middot; snapshot 2026-11-14 (DefiLlama) &middot;
 758 protocols &middot; built by a program, no network, no hand-typed numbers.</p></footer>
 <script src="data.js"></script>
 <script src="app.js"></script>
